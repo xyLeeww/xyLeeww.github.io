@@ -1,25 +1,22 @@
 /* 练琴录音棚 (/stems/) — builds on docs.css (navbar, footer, dark mode variables). */
 
 .stems-app {
-  --d-primary: #4f46e5;
-  --d-primary-dark: #4338ca;
-  --d-primary-soft: rgba(79, 70, 229, 0.1);
-  --st-wave: #6366f1;
-  --st-take: #f97316;
+  --st-wave: #c62828;
+  --st-take: #ef6c00;
   --st-take-dim: #c4c8d0;
-  --st-rec: #ef4444;
+  --st-rec: #d32f2f;
   --st-star: #f59e0b;
+  --st-playhead: #1c1e21;
   --st-head-w: 260px;
   --st-radius: 12px;
 }
 
 [data-theme='dark'] .stems-app {
-  --d-primary: #818cf8;
-  --d-primary-dark: #6366f1;
-  --d-primary-soft: rgba(129, 140, 248, 0.16);
-  --st-wave: #818cf8;
-  --st-take: #fb923c;
+  --st-wave: #ff6b6b;
+  --st-take: #ffa726;
   --st-take-dim: #5b6070;
+  --st-rec: #ff5252;
+  --st-playhead: #e3e3e3;
 }
 
 .stems-app [hidden] { display: none !important; }
@@ -27,13 +24,13 @@
 /* ===== Hero ===== */
 .stems-app .st-hero,
 [data-theme='dark'] .stems-app .st-hero {
-  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #db2777 100%);
+  background: linear-gradient(135deg, #b71c1c 0%, #c62828 50%, #e53935 100%);
   color: #fff;
   padding: 56px 16px 48px;
 }
 
 [data-theme='dark'] .stems-app .st-hero {
-  background: linear-gradient(135deg, #312e81 0%, #4c1d95 55%, #831843 100%);
+  background: linear-gradient(135deg, #4a1414 0%, #6d1b1b 55%, #8e2424 100%);
 }
 
 .stems-app .st-hero h1 { font-size: 2.8rem; }
@@ -195,7 +192,7 @@
 
 .st-progress { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
 .st-bar { flex: 1; height: 8px; border-radius: 4px; background: var(--d-surface); overflow: hidden; }
-.st-bar div { height: 100%; width: 0; background: linear-gradient(90deg, #6366f1, #db2777); transition: width 0.2s; }
+.st-bar div { height: 100%; width: 0; background: linear-gradient(90deg, #c62828, #ef5350); transition: width 0.2s; }
 .st-progress span { color: var(--d-text-soft); font-size: 0.9rem; min-width: 8em; text-align: right; }
 
 .st-stems { margin-top: 18px; }
@@ -287,7 +284,7 @@
   touch-action: pan-y;
 }
 .st-lane { display: flex; }
-.st-lane + .st-lane, .st-takes .st-lane, .st-takes + .st-lane { border-top: 1px solid var(--d-border); }
+.st-lane + .st-lane { border-top: 1px solid var(--d-border); }
 .st-lane-head {
   width: var(--st-head-w);
   flex-shrink: 0;
@@ -305,14 +302,18 @@
 .st-ruler canvas { height: 26px; cursor: pointer; }
 .st-ruler .st-lane-head { padding: 0 10px; color: var(--d-text-soft); font-size: 0.78rem; }
 .st-backing canvas { height: 100px; }
-.st-take canvas { height: 76px; }
-.st-take.audible .st-lane-head { box-shadow: inset 3px 0 0 var(--st-take); }
+.st-take canvas { height: 90px; }
+.st-take .st-lane-head { box-shadow: inset 3px 0 0 var(--st-take); }
+.st-take.muted .st-lane-head { box-shadow: none; }
+.st-take.recording .st-lane-head { box-shadow: inset 3px 0 0 var(--st-rec); }
 .st-lane-title { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .st-lane-title .st-meta { margin-left: auto; font-weight: 400; color: var(--d-text-soft); font-size: 0.78rem; }
+.st-lane-title select { flex: 1; min-width: 0; padding: 2px 4px; font-size: 0.82rem; }
 .st-lane-ctrls { display: flex; align-items: center; gap: 2px; }
 .st-lane-ctrls input[type='range'] { width: 70px; margin: 0 4px; }
+.st-lane-ctrls .st-label { color: var(--d-text-soft); }
 .st-off { font-family: var(--d-mono); font-size: 0.75rem; color: var(--d-text-soft); min-width: 4.2em; text-align: center; }
-.st-rec-lane .st-lane-head { color: var(--st-rec); font-weight: 600; }
+.st-icon:disabled, .st-lane-head select:disabled { opacity: 0.35; cursor: default; }
 
 .st-overlay { position: absolute; top: 0; bottom: 0; left: var(--st-head-w); right: 0; pointer-events: none; overflow: hidden; }
 .st-region {
@@ -336,14 +337,14 @@
 }
 .st-region::before { content: 'A'; left: 2px; }
 .st-region::after { content: 'B'; right: 2px; }
-.st-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--st-rec); }
+.st-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--st-playhead); }
 .st-playhead::before {
   content: '';
   position: absolute;
   top: 0;
   left: -5px;
   border: 6px solid transparent;
-  border-top-color: var(--st-rec);
+  border-top-color: var(--st-playhead);
 }
 .st-countdown {
   position: absolute;

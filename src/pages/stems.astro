@@ -150,10 +150,26 @@ import '../styles/stems.css';
           </div>
           <canvas id="backing-canvas"></canvas>
         </div>
-        <div class="st-takes" id="takes"></div>
-        <div class="st-lane st-take st-rec-lane" id="rec-lane" hidden>
-          <div class="st-lane-head">● 正在录音…</div>
-          <canvas id="rec-canvas"></canvas>
+        <div class="st-lane st-take" id="take-lane">
+          <div class="st-lane-head">
+            <div class="st-lane-title">
+              录音
+              <select id="take-select" title="选择要显示和试听的录音"></select>
+              <button class="st-icon" id="take-prev" title="上一条">‹</button>
+              <button class="st-icon" id="take-next" title="下一条">›</button>
+              <button class="st-icon star" id="take-star" title="标记为保留">☆</button>
+            </div>
+            <div class="st-lane-ctrls">
+              <button class="st-icon on" id="take-listen" title="录音轨静音 / 取消静音">🎧</button>
+              <input type="range" id="take-vol" min="0" max="2" step="0.01" value="1" title="录音音量" />
+              <button class="st-icon" data-nudge="-5" title="提前 5 ms">◀</button>
+              <span class="st-off" id="take-off" title="相对录音时位置的偏移">0 ms</span>
+              <button class="st-icon" data-nudge="5" title="推后 5 ms">▶</button>
+              <button class="st-icon" id="take-download" title="下载这条录音">⬇</button>
+              <button class="st-icon" id="take-delete" title="删除这条录音">✕</button>
+            </div>
+          </div>
+          <canvas id="take-canvas"></canvas>
         </div>
         <div class="st-overlay">
           <div class="st-region" id="region" hidden></div>
@@ -165,11 +181,11 @@ import '../styles/stems.css';
 
       <p class="st-keys">
         <kbd>空格</kbd> 播放/暂停　<kbd>R</kbd> 录音　<kbd>L</kbd> 循环　<kbd>Home</kbd> 回到起点　
-        <kbd>Ctrl</kbd> + 滚轮 缩放　<kbd>Shift</kbd> + 滚轮 平移　拖动录音波形可微调对齐（按住 <kbd>Alt</kbd> 更精细）
+        <kbd>Ctrl</kbd> + 滚轮 缩放　<kbd>Shift</kbd> + 滚轮 平移　<kbd>[</kbd> <kbd>]</kbd> 切换录音　拖动录音波形可微调对齐（按住 <kbd>Alt</kbd> 更精细）
       </p>
       <p class="st-hint">
-        选了 A-B 区间时，录音只录这一段；同时打开“循环”，每循环一遍就自动保存为一条新录音，方便挑最好的一条。
-        🎧 选择要和伴奏一起试听的录音，☆ 标记想保留的录音。
+        选了 A-B 区间时，录音只录这一段；同时打开“循环”，每循环一遍就自动保存为一条新录音。
+        所有录音都在“录音”这一轨里，用下拉框或 ‹ › 切换显示和试听哪一条，☆ 标记想保留的。
       </p>
 
       <details class="st-settings" id="settings">
@@ -192,7 +208,7 @@ import '../styles/stems.css';
         <div>
           <button class="st-btn" id="btn-prune" title="删除没有标 ☆ 的录音">只保留 ☆ 录音</button>
           <button class="st-btn" id="btn-export-backing">导出伴奏</button>
-          <button class="st-btn primary" id="btn-export-mix">导出伴奏 + 试听中的录音</button>
+          <button class="st-btn primary" id="btn-export-mix">导出伴奏 + 当前录音</button>
         </div>
       </div>
       <p class="st-status" id="rec-status"></p>

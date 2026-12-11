@@ -31,8 +31,10 @@ const S = {
   stemGain: {},
   backing: null, // { key, buffer, rate: 1, start: 0, gain, peaks, label }
   backingSerial: 0,
-  takes: [], // { id, key, name, buffer (mono), rate, start, origStart, gain, starred, peaks }
-  audible: null, // id of the take played together with the backing
+  takes: [], // { id, key, name, buffer (mono), rate, start, origStart, starred, peaks }
+  active: null, // id of the take shown in (and played from) the recording track
+  recMuted: false,
+  recGain: 1,
   nextTake: 1,
   region: null, // { a, b } in song seconds
   loop: false,
@@ -191,7 +193,7 @@ async function loadFile(file) {
   S.stems = null;
   S.backing = null;
   S.takes = [];
-  S.audible = null;
+  S.active = null;
   S.nextTake = 1;
   S.region = null;
   S.cursor = 0;
@@ -205,7 +207,7 @@ async function loadFile(file) {
   $('btn-use-original').disabled = false;
   drop.classList.add('compact');
   showStep(1);
-  renderTakes();
+  updateTakeUI();
   updateRegionUI();
   setStatus('可以先用 AI 分离音轨再挑选伴奏，也可以直接把原曲当伴奏。');
 }
@@ -437,7 +439,8 @@ $('btn-back').addEventListener('click', () => $('btn-edit-backing').click());
 
 // ================================================================ STEP 2: recording workspace
 const timelineEl = $('timeline');
-const takesEl = $('takes');
+const takeLane = $('take-lane');
+const activeTake = () => S.takes.find((t) => t.id === S.active) || null;
 
 function totalDuration() {
   let d = S.backing ? S.backing.buffer.duration : 0;
@@ -492,7 +495,10 @@ function prepCanvas(cv) {
 // Draws peaks of an item placed on the song timeline at `start`, `rate` song-seconds per second.
 function drawWave(cv, peaks, item, color, clipColor) {
   const { g, w, h } = prepCanvas(cv);
-  if (!w) return;
+  if (w) drawPeaks(g, w, h, peaks, item, color, clipColor);
+}
+
+function drawPeaks(g, w, h, peaks, item, color, clipColor) {
   const mid = h / 2;
   const amp = (h / 2) * 0.9;
   const end = item.start + ((peaks.n * BLOCK) / SR) * item.rate;
@@ -553,11 +559,22 @@ function drawRuler() {
   g.fillRect(0, h - 1, w, 1);
 }
 
-function drawTake(t, lane) {
-  const audible = t.id === S.audible;
-  const color = audible ? css('--st-take') : css('--st-take-dim');
-  const clip = audible ? 'rgba(249, 115, 22, 0.10)' : 'rgba(128, 128, 128, 0.08)';
-  drawWave(lane.querySelector('canvas'), t.peaks, t, color, clip);
+// The recording track shows the selected take; while recording, the live input is drawn on top.
+function drawTakeLane() {
+  const { g, w, h } = prepCanvas($('take-canvas'));
+  if (!w) return;
+  const t = activeTake();
+  if (t) {
+    const dim = R || S.recMuted;
+    drawPeaks(g, w, h, t.peaks, t, dim ? css('--st-take-dim') : css('--st-take'),
+      dim ? 'rgba(128, 128, 128, 0.08)' : 'rgba(239, 108, 0, 0.10)');
+  } else if (!R) {
+    g.fillStyle = css('--d-text-soft');
+    g.font = '13px system-ui, sans-serif';
+    g.textBaseline = 'middle';
+    g.fillText('还没有录音 —— 按 ● 录音（或 R 键）开始', 12, h / 2);
+  }
+  if (R) drawLive(g, w, h);
 }
 
 function drawAll() {
@@ -565,11 +582,7 @@ function drawAll() {
   clampView();
   drawRuler();
   drawWave($('backing-canvas'), S.backing.peaks, S.backing, css('--st-wave'));
-  for (const t of S.takes) {
-    const lane = takesEl.querySelector(`[data-id="${t.id}"]`);
-    if (lane) drawTake(t, lane);
-  }
-  if (R) drawLive();
+  drawTakeLane();
   updateOverlay();
 }
 
@@ -601,88 +614,96 @@ new ResizeObserver(() => drawAll()).observe(timelineEl);
 window.addEventListener('themechange', () => drawAll());
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => drawAll());
 
-// ---------------- takes
-function renderTakes() {
-  takesEl.innerHTML = '';
-  for (const t of S.takes) {
-    const lane = document.createElement('div');
-    lane.className = `st-lane st-take${t.id === S.audible ? ' audible' : ''}`;
-    lane.dataset.id = String(t.id);
-    lane.innerHTML = `
-      <div class="st-lane-head">
-        <div class="st-lane-title">
-          <button class="st-icon star${t.starred ? ' on' : ''}" data-act="star" title="标记为保留">${t.starred ? '★' : '☆'}</button>
-          <span class="st-take-name"></span>
-          <span class="st-meta"></span>
-        </div>
-        <div class="st-lane-ctrls">
-          <button class="st-icon${t.id === S.audible ? ' on' : ''}" data-act="listen" title="和伴奏一起试听这条">🎧</button>
-          <input type="range" min="0" max="2" step="0.01" value="${t.gain}" title="音量" />
-          <button class="st-icon" data-nudge="-5" title="提前 5 ms">◀</button>
-          <span class="st-off" title="相对录音时位置的偏移"></span>
-          <button class="st-icon" data-nudge="5" title="推后 5 ms">▶</button>
-          <button class="st-icon" data-act="download" title="下载这条录音">⬇</button>
-          <button class="st-icon" data-act="delete" title="删除">✕</button>
-        </div>
-      </div>
-      <canvas></canvas>`;
-    lane.querySelector('.st-take-name').textContent = t.name;
-    lane.querySelector('.st-meta').textContent = `${Math.round(t.rate * 100)}% · ${fmt(t.buffer.duration * t.rate)}`;
-    updateOffsetLabel(t, lane);
-    lane.querySelector('input').addEventListener('input', (e) => {
-      t.gain = Number(e.target.value);
-      const node = P.gains.get(t.key);
-      if (node) node.gain.setTargetAtTime(t.gain, ctx.currentTime, 0.01);
-    });
-    lane.querySelector('.st-lane-head').addEventListener('click', (e) => onTakeAction(t, e));
-    attachPointer(lane.querySelector('canvas'), t);
-    takesEl.appendChild(lane);
+// ---------------- the recording track (one lane, many takes)
+function updateTakeUI() {
+  const t = activeTake();
+  const select = $('take-select');
+  select.innerHTML = '';
+  if (!S.takes.length) select.add(new Option('（暂无）', ''));
+  for (const o of S.takes) {
+    const label = `${o.starred ? '★ ' : ''}${o.name}${o.rate !== 1 ? ` (${Math.round(o.rate * 100)}%)` : ''}`;
+    select.add(new Option(label, String(o.id), false, o.id === S.active));
   }
+  const none = !t;
+  const idx = S.takes.indexOf(t);
+  select.disabled = none;
+  $('take-prev').disabled = none || idx <= 0;
+  $('take-next').disabled = none || idx >= S.takes.length - 1;
+  for (const id of ['take-star', 'take-download', 'take-delete']) $(id).disabled = none;
+  takeLane.querySelectorAll('[data-nudge]').forEach((b) => { b.disabled = none; });
+  $('take-star').classList.toggle('on', !!t?.starred);
+  $('take-star').textContent = t?.starred ? '★' : '☆';
+  $('take-listen').classList.toggle('on', !S.recMuted);
+  takeLane.classList.toggle('muted', S.recMuted);
+  updateOffsetLabel();
   clampView();
 }
 
-function updateOffsetLabel(t, lane) {
-  const ms = Math.round((t.start - t.origStart) * 1000);
-  lane.querySelector('.st-off').textContent = `${ms > 0 ? '+' : ''}${ms} ms`;
+function updateOffsetLabel() {
+  const t = activeTake();
+  const ms = t ? Math.round((t.start - t.origStart) * 1000) : 0;
+  $('take-off').textContent = `${ms > 0 ? '+' : ''}${ms} ms`;
 }
 
-function onTakeAction(t, e) {
-  const btn = e.target.closest('button');
-  if (!btn) return;
-  const lane = btn.closest('.st-lane');
-  if (btn.dataset.nudge) {
-    t.start += Number(btn.dataset.nudge) / 1000;
-    updateOffsetLabel(t, lane);
-    drawTake(t, lane);
-    if (P.playing && !R && t.id === S.audible) play(position());
-    return;
-  }
-  switch (btn.dataset.act) {
-    case 'star':
-      t.starred = !t.starred;
-      btn.classList.toggle('on', t.starred);
-      btn.textContent = t.starred ? '★' : '☆';
-      break;
-    case 'listen':
-      S.audible = S.audible === t.id ? null : t.id;
-      renderTakes();
-      drawAll();
-      if (P.playing && !R) play(position());
-      break;
-    case 'download':
-      downloadWav([t.buffer.getChannelData(0)], `${S.songName}-${t.name}.wav`);
-      break;
-    case 'delete':
-      if (!confirm(`删除「${t.name}」？`)) return;
-      S.takes = S.takes.filter((o) => o !== t);
-      dropCache(t.key);
-      if (S.audible === t.id) S.audible = null;
-      renderTakes();
-      drawAll();
-      if (P.playing && !R) play(position());
-      break;
-  }
+function selectTake(id) {
+  if (R) return;
+  S.active = id;
+  updateTakeUI();
+  drawAll();
+  if (P.playing) play(position());
 }
+
+$('take-select').addEventListener('change', (e) => selectTake(Number(e.target.value)));
+$('take-prev').addEventListener('click', () => stepTake(-1));
+$('take-next').addEventListener('click', () => stepTake(1));
+function stepTake(dir) {
+  const idx = S.takes.indexOf(activeTake());
+  const next = S.takes[idx + dir];
+  if (next) selectTake(next.id);
+}
+
+$('take-star').addEventListener('click', () => {
+  const t = activeTake();
+  if (!t) return;
+  t.starred = !t.starred;
+  updateTakeUI();
+});
+$('take-listen').addEventListener('click', () => {
+  S.recMuted = !S.recMuted;
+  updateTakeUI();
+  drawTakeLane();
+  if (P.playing && !R) play(position());
+});
+$('take-vol').addEventListener('input', (e) => {
+  S.recGain = Number(e.target.value);
+  const t = activeTake();
+  const node = t && P.gains.get(t.key);
+  if (node) node.gain.setTargetAtTime(S.recGain, ctx.currentTime, 0.01);
+});
+takeLane.querySelectorAll('[data-nudge]').forEach((btn) =>
+  btn.addEventListener('click', () => {
+    const t = activeTake();
+    if (!t || R) return;
+    t.start += Number(btn.dataset.nudge) / 1000;
+    updateOffsetLabel();
+    drawTakeLane();
+    if (P.playing && !S.recMuted) play(position());
+  }));
+$('take-download').addEventListener('click', () => {
+  const t = activeTake();
+  if (t) downloadWav([t.buffer.getChannelData(0)], `${S.songName}-${t.name}.wav`);
+});
+$('take-delete').addEventListener('click', () => {
+  const t = activeTake();
+  if (!t || R || !confirm(`删除「${t.name}」？`)) return;
+  const idx = S.takes.indexOf(t);
+  S.takes.splice(idx, 1);
+  dropCache(t.key);
+  S.active = (S.takes[idx] || S.takes[idx - 1])?.id ?? null;
+  updateTakeUI();
+  drawAll();
+  if (P.playing) play(position());
+});
 
 function addTake(data, start, rate) {
   const id = S.nextTake++;
@@ -696,21 +717,21 @@ function addTake(data, start, rate) {
     rate,
     start,
     origStart: start,
-    gain: 1,
     starred: false,
     peaks: computePeaks([data]),
   });
-  S.audible = id;
-  renderTakes();
+  S.active = id;
+  updateTakeUI();
   drawAll();
 }
 
 // ---------------- pointer interaction on the timeline
 const insideTake = (t, time) => time >= t.start && time <= t.start + t.buffer.duration * t.rate;
 
-function attachPointer(cv, take) {
+function attachPointer(cv, takeFn = () => null) {
   cv.addEventListener('pointermove', (e) => {
     if (e.buttons) return;
+    const take = takeFn();
     const w = cv.clientWidth;
     const x = e.offsetX;
     let cursor = 'crosshair';
@@ -720,6 +741,7 @@ function attachPointer(cv, take) {
   });
   cv.addEventListener('pointerdown', (e) => {
     if (R || e.button !== 0) return;
+    const take = takeFn();
     const rect = cv.getBoundingClientRect();
     const w = rect.width;
     const x0 = e.clientX - rect.left;
@@ -744,9 +766,8 @@ function attachPointer(cv, take) {
       if (mode === 'move') {
         const fine = ev.altKey ? 0.1 : 1;
         take.start = startPos + ((x - x0) / w) * S.view.dur * fine;
-        const lane = cv.closest('.st-lane');
-        updateOffsetLabel(take, lane);
-        drawTake(take, lane);
+        updateOffsetLabel();
+        drawTakeLane();
       } else {
         const t = clamp(xToTime(x, w), 0, total);
         S.region = { a: Math.min(fixed, t), b: Math.max(fixed, t) };
@@ -761,7 +782,7 @@ function attachPointer(cv, take) {
       if (mode === 'move') {
         cv.style.cursor = 'grab';
         if (dragged) {
-          if (P.playing && take.id === S.audible) play(position());
+          if (P.playing && !S.recMuted) play(position());
           return;
         }
       }
@@ -785,6 +806,7 @@ function attachPointer(cv, take) {
 
 attachPointer($('ruler'));
 attachPointer($('backing-canvas'));
+attachPointer($('take-canvas'), activeTake);
 
 timelineEl.addEventListener('wheel', (e) => {
   const w = laneWidth();
@@ -823,7 +845,7 @@ $('zoom-region').addEventListener('click', () => {
 const P = { playing: false, segs: [], next: null, timer: null, gains: new Map(), loopRange: null };
 
 function audibleItems() {
-  const take = S.takes.find((t) => t.id === S.audible);
+  const take = S.recMuted ? null : activeTake();
   return take ? [S.backing, take] : [S.backing];
 }
 
@@ -843,7 +865,7 @@ function gainFor(item) {
   let g = P.gains.get(item.key);
   if (!g) {
     g = ctx.createGain();
-    g.gain.value = item.gain;
+    g.gain.value = item === S.backing ? item.gain : S.recGain;
     g.connect(master);
     P.gains.set(item.key, g);
   }
@@ -1032,7 +1054,7 @@ function frame() {
       S.view.start = pos - S.view.dur * 0.05;
       drawAll();
     } else if (R) {
-      drawLive();
+      drawTakeLane();
       updateOverlay();
     } else updateOverlay();
   }
@@ -1183,7 +1205,7 @@ async function armAndStart() {
   showCountdown(t0, beat, S.countIn);
   $('btn-rec').classList.add('active');
   $('btn-rec').textContent = '■ 停止';
-  $('rec-lane').hidden = false;
+  takeLane.classList.add('recording');
   setRecStatus(region ? (R.loop ? '循环录音中：每录完一遍会自动保存为一条新录音，按停止结束。' : '正在录 A-B 区间…') : '录音中…');
   drawAll();
 }
@@ -1232,7 +1254,7 @@ function finishRecording() {
   $('countdown').hidden = true;
   $('btn-rec').classList.remove('active');
   $('btn-rec').textContent = '● 录音';
-  $('rec-lane').hidden = true;
+  takeLane.classList.remove('recording');
   $('rec-level').style.width = '0';
 
   const base = r.region ? r.passes * r.passFrames + r.latF : r.latF;
@@ -1242,15 +1264,13 @@ function finishRecording() {
   if (rest > minLen) addTake(r.data.slice(base, r.len), r.region ? r.region.a : r.from, r.speed);
   S.cursor = r.region ? r.region.a : r.from;
   const count = S.takes.length;
-  setRecStatus(count ? `已保存，共 ${count} 条录音。点 🎧 切换试听哪一条，☆ 标记想保留的。` : '没有录到声音。');
+  setRecStatus(count ? `已保存，共 ${count} 条录音。用 ‹ › 或下拉框切换试听哪一条，☆ 标记想保留的。` : '没有录到声音。');
   drawAll();
 }
 
-function drawLive() {
+function drawLive(g, w, h) {
   const r = R;
   if (!r) return;
-  const { g, w, h } = prepCanvas($('rec-canvas'));
-  if (!w) return;
   const base = r.region ? r.passes * r.passFrames + r.latF : r.latF;
   const from = r.region ? r.region.a : r.from;
   g.fillStyle = css('--st-rec');
@@ -1292,7 +1312,7 @@ $('btn-export-backing').addEventListener('click', () => {
 
 $('btn-export-mix').addEventListener('click', async () => {
   if (!S.backing) return;
-  const take = S.takes.find((t) => t.id === S.audible);
+  const take = activeTake();
   const b = S.backing.buffer;
   let tb = null;
   let len = b.length;
@@ -1310,12 +1330,12 @@ $('btn-export-mix').addEventListener('click', async () => {
     const d = tb.getChannelData(0);
     const at = Math.round(take.start * SR);
     for (let i = Math.max(0, -at); i < d.length && at + i < len; i++) {
-      out[0][at + i] += d[i] * take.gain;
-      out[1][at + i] += d[i] * take.gain;
+      out[0][at + i] += d[i] * S.recGain;
+      out[1][at + i] += d[i] * S.recGain;
     }
   }
   downloadWav(out, `${S.songName}-${take ? take.name : '伴奏'}-mix.wav`);
-  setRecStatus(take ? `已导出：伴奏 + ${take.name}` : '没有选择试听的录音，只导出了伴奏。');
+  setRecStatus(take ? `已导出：伴奏 + ${take.name}` : '还没有录音，只导出了伴奏。');
 });
 
 $('btn-prune').addEventListener('click', () => {
@@ -1324,8 +1344,8 @@ $('btn-prune').addEventListener('click', () => {
   if (!confirm(`删除 ${removed.length} 条没有标 ☆ 的录音？`)) return;
   removed.forEach((t) => dropCache(t.key));
   S.takes = S.takes.filter((t) => t.starred);
-  if (!S.takes.some((t) => t.id === S.audible)) S.audible = S.takes[0]?.id ?? null;
-  renderTakes();
+  if (!S.takes.some((t) => t.id === S.active)) S.active = S.takes[0]?.id ?? null;
+  updateTakeUI();
   drawAll();
   if (P.playing && !R) play(position());
 });
@@ -1339,6 +1359,8 @@ document.addEventListener('keydown', (e) => {
     togglePlay();
   } else if (e.code === 'KeyR') toggleRecord();
   else if (e.code === 'KeyL') toggleLoop();
+  else if (e.code === 'BracketLeft') stepTake(-1);
+  else if (e.code === 'BracketRight') stepTake(1);
   else if (e.code === 'Home') {
     e.preventDefault();
     goHome();
@@ -1351,3 +1373,4 @@ document.addEventListener('click', (e) => {
 });
 
 updateRegionUI();
+updateTakeUI();
