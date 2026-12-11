@@ -7,6 +7,7 @@ import '../styles/stems.css';
   <Fragment slot="nav">
     <a class="dnav-link" href="#step-backing">选伴奏</a>
     <a class="dnav-link" href="#step-record">录音</a>
+    <a class="dnav-link" href="#step-fx">效果器</a>
   </Fragment>
 
   <header class="dhero st-hero">
@@ -18,6 +19,7 @@ import '../styles/stems.css';
       <span>变速不变调</span>
       <span>预备拍</span>
       <span>多次录音对比</span>
+      <span>吉他效果器</span>
       <span>本地处理，不上传</span>
     </div>
   </header>
@@ -192,7 +194,6 @@ import '../styles/stems.css';
         <summary>录音设置</summary>
         <div class="st-row">
           <label>输入设备 <select id="device"><option value="">默认设备</option></select></label>
-          <label><input type="checkbox" id="monitor" /> 监听自己（有延迟，用声卡直接监听更好）</label>
         </div>
         <div class="st-row">
           <label>延迟补偿 <input type="range" id="latency" min="0" max="300" step="1" value="0" /></label>
@@ -212,6 +213,22 @@ import '../styles/stems.css';
         </div>
       </div>
       <p class="st-status" id="rec-status"></p>
+    </section>
+
+    <!-- Effects -->
+    <section id="step-fx" class="st-card" hidden>
+      <h2>
+        效果器
+        <span class="st-fx-actions">
+          <button class="st-btn" id="fx-monitor" title="把吉他输入经过效果器实时送到耳机（有少量延迟）">🎸 监听输入</button>
+          <button class="st-btn" id="fx-export" title="把当前录音加上效果后导出（原速）">导出处理后的当前录音</button>
+        </span>
+      </h2>
+      <p class="st-hint" style="margin:0 0 12px">
+        效果器作用在“录音”轨上：录音始终保存干声，播放、监听和导出时才经过效果器，随时可以改音色。
+        点击空位添加效果块，拖动可以换顺序，双击或踩下方脚踏开关可以开/关；旋钮上下拖动调节，双击恢复默认。
+      </p>
+      <div id="fx-root"></div>
     </section>
 
     <p class="st-hint">请只处理你有权使用的音频。所有音频都只在你的浏览器里处理。</p>

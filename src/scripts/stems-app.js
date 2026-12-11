@@ -1,4 +1,6 @@
 // 练琴录音棚: stem separation (step 1) and a recording workspace on a fixed backing track (step 2).
+import * as FX from './fx.js';
+
 const SR = 44100;
 const BLOCK = 256; // samples per waveform peak
 const STEMS = [
@@ -425,6 +427,7 @@ function useBacking(buffer, label) {
 function showStep(n) {
   $('step-backing').classList.toggle('collapsed', n === 2);
   $('step-record').hidden = n !== 2;
+  $('step-fx').hidden = n !== 2;
   $('stepper-1').className = n === 1 ? 'active' : 'done';
   $('stepper-2').className = n === 2 ? 'active' : '';
 }
@@ -866,7 +869,8 @@ function gainFor(item) {
   if (!g) {
     g = ctx.createGain();
     g.gain.value = item === S.backing ? item.gain : S.recGain;
-    g.connect(master);
+    // The recording track goes through the effects chain; the backing goes straight out.
+    g.connect(item === S.backing ? master : fxInput());
     P.gains.set(item.key, g);
   }
   return g;
@@ -1150,15 +1154,7 @@ async function armAndStart() {
   pause();
   let stream;
   try {
-    const deviceId = $('device').value;
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        deviceId: deviceId ? { exact: deviceId } : undefined,
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-      },
-    });
+    stream = await openInput();
   } catch (e) {
     setRecStatus(`无法打开麦克风 / 声卡输入：${e.message || e}`);
     return;
@@ -1175,9 +1171,6 @@ async function armAndStart() {
   const sink = c.createGain();
   sink.gain.value = 0;
   input.connect(node).connect(sink).connect(c.destination);
-  const monitor = c.createGain();
-  monitor.gain.value = $('monitor').checked ? 1 : 0;
-  input.connect(monitor).connect(c.destination);
 
   const region = S.region ? { ...S.region } : null;
   const from = region ? region.a : S.cursor >= totalDuration() - 0.05 ? 0 : S.cursor;
@@ -1188,7 +1181,7 @@ async function armAndStart() {
   const start = t0 + S.countIn * beat;
 
   R = {
-    stream, input, node, sink, monitor, region, from, speed,
+    stream, input, node, sink, region, from, speed,
     loop: !!(region && S.loop),
     startFrame: Math.round(start * SR),
     latF: Math.round((S.latencyMs / 1000) * SR),
@@ -1247,7 +1240,6 @@ function finishRecording() {
   r.input.disconnect();
   r.node.disconnect();
   r.sink.disconnect();
-  r.monitor.disconnect();
   r.stream.getTracks().forEach((t) => t.stop());
   playToken++;
   stopPlayback();
@@ -1301,8 +1293,75 @@ function toggleRecord() {
   else startRecording();
 }
 $('btn-rec').addEventListener('click', toggleRecord);
-$('monitor').addEventListener('change', () => {
-  if (R) R.monitor.gain.value = $('monitor').checked ? 1 : 0;
+
+function openInput() {
+  const deviceId = $('device').value;
+  return navigator.mediaDevices.getUserMedia({
+    audio: {
+      deviceId: deviceId ? { exact: deviceId } : undefined,
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    },
+  });
+}
+
+// ---------------- effects: live chain for playback and input monitoring
+let playFx = null;
+function fxInput() {
+  if (!playFx) {
+    playFx = FX.attach(ctx);
+    playFx.output.connect(master);
+  }
+  return playFx.input;
+}
+
+let MON = null;
+async function setMonitor(on) {
+  if (MON) {
+    MON.src.disconnect();
+    FX.detach(MON.fx);
+    MON.stream.getTracks().forEach((t) => t.stop());
+    MON = null;
+  }
+  if (on) {
+    const c = audio();
+    try {
+      const stream = await openInput();
+      const src = c.createMediaStreamSource(stream);
+      const fx = FX.attach(c);
+      src.connect(fx.input);
+      fx.output.connect(c.destination);
+      MON = { stream, src, fx };
+      listDevices();
+    } catch (e) {
+      setRecStatus(`无法打开麦克风 / 声卡输入：${e.message || e}`);
+    }
+  }
+  $('fx-monitor').classList.toggle('on', !!MON);
+  $('fx-monitor').textContent = MON ? '🎸 监听中（点击关闭）' : '🎸 监听输入';
+}
+$('fx-monitor').addEventListener('click', () => setMonitor(!MON));
+$('device').addEventListener('change', () => { if (MON) setMonitor(true); });
+
+// Take at the original tempo, rendered through the effects when any are active.
+async function processedTake(take) {
+  const dry = await playable(take, 1);
+  if (!FX.isActive()) return { channels: [dry.getChannelData(0), dry.getChannelData(0)], gain: S.recGain };
+  const wet = await FX.renderOffline(dry, S.recGain);
+  return { channels: [wet.getChannelData(0), wet.getChannelData(1)], gain: 1 };
+}
+
+$('fx-export').addEventListener('click', async () => {
+  const take = activeTake();
+  if (!take) {
+    setRecStatus('还没有录音可以导出。');
+    return;
+  }
+  setRecStatus('正在处理…');
+  const { channels, gain } = await processedTake(take);
+  downloadWav(channels.map((c) => c.map((v) => v * gain)), `${S.songName}-${take.name}-效果.wav`);
+  setRecStatus(`已导出：${take.name}（${FX.isActive() ? '带效果' : '效果器未开启，导出的是干声'}）`);
 });
 
 // ---------------- export
@@ -1314,24 +1373,23 @@ $('btn-export-mix').addEventListener('click', async () => {
   if (!S.backing) return;
   const take = activeTake();
   const b = S.backing.buffer;
-  let tb = null;
+  let tk = null;
   let len = b.length;
   if (take) {
     setRecStatus('正在导出…');
-    tb = await playable(take, 1); // original tempo
-    len = Math.max(len, Math.round(take.start * SR) + tb.length);
+    tk = await processedTake(take);
+    len = Math.max(len, Math.round(take.start * SR) + tk.channels[0].length);
   }
   const out = [new Float32Array(len), new Float32Array(len)];
   for (let c = 0; c < 2; c++) {
     const src = b.getChannelData(c);
     for (let i = 0; i < b.length; i++) out[c][i] = src[i] * S.backing.gain;
   }
-  if (take) {
-    const d = tb.getChannelData(0);
+  if (tk) {
     const at = Math.round(take.start * SR);
-    for (let i = Math.max(0, -at); i < d.length && at + i < len; i++) {
-      out[0][at + i] += d[i] * S.recGain;
-      out[1][at + i] += d[i] * S.recGain;
+    for (let c = 0; c < 2; c++) {
+      const d = tk.channels[c];
+      for (let i = Math.max(0, -at); i < d.length && at + i < len; i++) out[c][at + i] += d[i] * tk.gain;
     }
   }
   downloadWav(out, `${S.songName}-${take ? take.name : '伴奏'}-mix.wav`);
@@ -1374,3 +1432,4 @@ document.addEventListener('click', (e) => {
 
 updateRegionUI();
 updateTakeUI();
+FX.mount($('fx-root'));
