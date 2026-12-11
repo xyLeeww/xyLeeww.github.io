@@ -1,627 +1,213 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
+import AppLayout from '../layouts/AppLayout.astro';
+import '../styles/stems.css';
 ---
 
-<BaseLayout title="音轨分离 & 练琴录音 — Ava Li">
-  <section class="stems-page">
-    <h2 class="section-title">音轨分离 &amp; 练琴录音</h2>
-    <p class="intro">
-      选一首歌，在浏览器里把它分离成 <strong>人声 / 鼓 / 贝斯 / 吉他 / 钢琴 / 其他</strong> 六个音轨，
-      关掉你要弹的那一轨就得到伴奏，然后跟着伴奏录下自己的演奏。
-      所有处理都在本地完成，音频不会上传到任何服务器。
-    </p>
+<AppLayout title="练琴录音棚 | 音轨分离 & 跟伴奏录音" brand="练琴录音棚" base="/stems" bodyClass="stems-app">
+  <Fragment slot="nav">
+    <a class="dnav-link" href="#step-backing">选伴奏</a>
+    <a class="dnav-link" href="#step-record">录音</a>
+  </Fragment>
 
-    <div class="panel">
-      <h3>1. 选择歌曲</h3>
-      <div class="row">
-        <input type="file" id="file" accept="audio/*" />
-        <button id="separate" disabled>分离音轨</button>
-      </div>
-      <div class="progress" id="progress-wrap" hidden>
-        <div class="bar"><div id="progress-bar"></div></div>
-        <span id="progress-text"></span>
-      </div>
-      <p class="status" id="status"></p>
-      <p class="hint">
-        首次分离需要下载约 72 MB 的模型（之后会缓存在浏览器里）。推荐使用支持 WebGPU 的 Chrome / Edge 桌面版；
-        不支持 WebGPU 时会用 CPU 计算，速度会慢很多。
-      </p>
+  <header class="dhero st-hero">
+    <h1>练琴录音棚</h1>
+    <p>把歌曲分离成伴奏，然后跟着伴奏一遍遍地练、一条条地录</p>
+    <div class="st-chips">
+      <span>AI 分离 6 个音轨</span>
+      <span>A-B 区间循环</span>
+      <span>变速不变调</span>
+      <span>预备拍</span>
+      <span>多次录音对比</span>
+      <span>本地处理，不上传</span>
     </div>
+  </header>
 
-    <div class="panel" id="mixer-panel" hidden>
-      <h3>2. 混音台</h3>
-      <div class="transport">
-        <button id="play">▶ 播放</button>
-        <button id="stop">■ 回到开头</button>
-        <input type="range" id="seek" min="0" max="1000" value="0" />
-        <span id="time">0:00 / 0:00</span>
-      </div>
-      <div class="row presets" id="presets" hidden>
-        <span>快捷：</span>
-        <button data-preset="all">全部</button>
-        <button data-preset="vocals">去人声</button>
-        <button data-preset="guitar">去吉他</button>
-        <button data-preset="vocals,guitar">去人声+吉他</button>
-        <button data-preset="vocals,piano">去人声+钢琴</button>
-      </div>
-      <table class="tracks">
-        <tbody id="tracks"></tbody>
-      </table>
-      <div class="row">
-        <button id="export-mix">导出当前混音（WAV）</button>
-      </div>
-    </div>
+  <div class="st-wrap">
+    <ol class="st-steps">
+      <li id="stepper-1" class="active"><b>1</b>选择伴奏</li>
+      <li id="stepper-2"><b>2</b>跟伴奏录音</li>
+    </ol>
 
-    <div class="panel" id="record-panel" hidden>
-      <h3>3. 录音</h3>
-      <div class="row">
-        <label>输入设备 <select id="device"></select></label>
-        <label><input type="checkbox" id="monitor" /> 监听（耳机里听到自己，有延迟）</label>
+    <!-- Step 1 -->
+    <section id="step-backing" class="st-card">
+      <h2>选择伴奏</h2>
+      <div class="st-summary">
+        <b>伴奏：</b><span id="backing-summary"></span>
+        <button class="st-btn" id="btn-edit-backing">修改伴奏</button>
       </div>
-      <div class="row">
-        <label>
-          延迟补偿 <input type="range" id="latency" min="0" max="500" step="1" value="0" />
-          <span id="latency-value">0 ms</span>
+      <div class="st-card-body">
+        <label class="st-drop" id="drop">
+          <input type="file" id="file" accept="audio/*" hidden />
+          <svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><path fill="currentColor" d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z" /></svg>
+          <strong>拖入歌曲，或点击选择文件</strong>
+          <span>支持 mp3 / wav / flac / m4a 等常见格式</span>
         </label>
+
+        <div class="st-song" id="song-info" hidden>
+          <div><b id="song-name"></b><span id="song-dur"></span></div>
+          <div class="st-actions">
+            <button class="st-btn primary" id="btn-separate">AI 分离音轨</button>
+            <button class="st-btn" id="btn-use-original">直接用原曲作伴奏</button>
+          </div>
+        </div>
+
+        <div class="st-progress" id="sep-progress" hidden>
+          <div class="st-bar"><div id="sep-bar"></div></div>
+          <span id="sep-text"></span>
+        </div>
+        <p class="st-status" id="status"></p>
+
+        <div class="st-stems" id="stems" hidden>
+          <div class="st-presets" id="presets">
+            <span>快捷：</span>
+            <button class="st-btn" data-off="">全部</button>
+            <button class="st-btn" data-off="vocals">去人声</button>
+            <button class="st-btn" data-off="guitar">去吉他</button>
+            <button class="st-btn" data-off="vocals,guitar">去人声 + 吉他</button>
+            <button class="st-btn" data-off="vocals,piano">去人声 + 钢琴</button>
+          </div>
+          <div class="st-stem-list" id="stem-list"></div>
+          <div class="st-preview">
+            <button class="st-btn play" id="preview-play">▶ 试听</button>
+            <input type="range" id="preview-seek" min="0" max="1000" value="0" />
+            <span class="st-time" id="preview-time">0:00 / 0:00</span>
+          </div>
+          <div class="st-confirm">
+            <button class="st-btn primary big" id="btn-confirm">确定伴奏，开始录音 →</button>
+          </div>
+        </div>
+
+        <p class="st-hint">
+          首次分离需要下载约 72 MB 的模型（之后缓存在浏览器里）。推荐使用支持 WebGPU 的 Chrome / Edge 桌面版，
+          一首歌大约半分钟；不支持 WebGPU 时会用 CPU 计算，需要几分钟。
+        </p>
       </div>
-      <div class="row">
-        <button id="record" class="rec">● 从当前位置开始录音</button>
-        <span id="rec-level" class="level"><span></span></span>
+    </section>
+
+    <!-- Step 2 -->
+    <section id="step-record" class="st-card" hidden>
+      <h2>跟伴奏录音</h2>
+
+      <div class="st-toolbar">
+        <div class="st-group">
+          <button class="st-btn" id="btn-home" title="回到开头 / 区间起点（Home）">⏮</button>
+          <button class="st-btn play" id="btn-play" title="播放 / 暂停（空格）">▶ 播放</button>
+          <button class="st-btn rec" id="btn-rec" title="录音（R）">● 录音</button>
+          <span class="st-level" title="输入电平"><span id="rec-level"></span></span>
+        </div>
+        <div class="st-group">
+          <span class="st-clock" id="clock">0:00.0 <small>/ 0:00</small></span>
+        </div>
+        <div class="st-group">
+          <button class="st-btn" id="btn-loop" title="循环播放 A-B 区间（L）">🔁 循环</button>
+          <span class="st-region-label" id="region-label">未选区间</span>
+          <button class="st-icon" id="btn-clear-region" title="清除区间">✕</button>
+        </div>
+        <div class="st-group">
+          <label for="speed">速度</label>
+          <select id="speed">
+            <option value="1">100%</option>
+            <option value="0.9">90%</option>
+            <option value="0.8">80%</option>
+            <option value="0.75">75%</option>
+            <option value="0.7">70%</option>
+            <option value="0.6">60%</option>
+            <option value="0.5">50%</option>
+          </select>
+        </div>
+        <div class="st-group">
+          <label for="countin">预备拍</label>
+          <select id="countin">
+            <option value="0">无</option>
+            <option value="2">2 拍</option>
+            <option value="4" selected>4 拍</option>
+            <option value="8">8 拍</option>
+          </select>
+          <input type="number" id="bpm" min="30" max="300" value="120" title="原曲速度（BPM）" />
+          <span class="st-label">BPM</span>
+          <button class="st-btn" id="btn-tap" title="跟着节奏点几下测速">Tap</button>
+        </div>
+        <div class="st-group">
+          <button class="st-icon" id="zoom-out" title="缩小">－</button>
+          <button class="st-icon" id="zoom-in" title="放大">＋</button>
+          <button class="st-btn" id="zoom-fit" title="显示整首">整首</button>
+          <button class="st-btn" id="zoom-region" title="缩放到 A-B 区间">区间</button>
+        </div>
       </div>
-      <p class="hint">
-        录音时伴奏会按混音台的设置播放，请戴耳机，避免伴奏被录进去。
-        如果录音听起来比伴奏慢一点，把延迟补偿调大一些。
-        录好的音轨会出现在混音台里，可以和伴奏一起播放或导出。
+
+      <div class="st-timeline" id="timeline">
+        <div class="st-lane st-ruler">
+          <div class="st-lane-head">点击定位 · 拖动选区间</div>
+          <canvas id="ruler"></canvas>
+        </div>
+        <div class="st-lane st-backing">
+          <div class="st-lane-head">
+            <div class="st-lane-title">伴奏 <span class="st-meta" id="backing-label"></span></div>
+            <div class="st-lane-ctrls">
+              <span class="st-label">音量</span>
+              <input type="range" id="backing-vol" min="0" max="1.5" step="0.01" value="1" />
+            </div>
+          </div>
+          <canvas id="backing-canvas"></canvas>
+        </div>
+        <div class="st-takes" id="takes"></div>
+        <div class="st-lane st-take st-rec-lane" id="rec-lane" hidden>
+          <div class="st-lane-head">● 正在录音…</div>
+          <canvas id="rec-canvas"></canvas>
+        </div>
+        <div class="st-overlay">
+          <div class="st-region" id="region" hidden></div>
+          <div class="st-playhead" id="playhead"></div>
+        </div>
+        <div class="st-countdown" id="countdown" hidden></div>
+      </div>
+      <input type="range" class="st-scroll" id="scroll" min="0" max="1000" value="0" hidden />
+
+      <p class="st-keys">
+        <kbd>空格</kbd> 播放/暂停　<kbd>R</kbd> 录音　<kbd>L</kbd> 循环　<kbd>Home</kbd> 回到起点　
+        <kbd>Ctrl</kbd> + 滚轮 缩放　<kbd>Shift</kbd> + 滚轮 平移　拖动录音波形可微调对齐（按住 <kbd>Alt</kbd> 更精细）
       </p>
-    </div>
+      <p class="st-hint">
+        选了 A-B 区间时，录音只录这一段；同时打开“循环”，每循环一遍就自动保存为一条新录音，方便挑最好的一条。
+        🎧 选择要和伴奏一起试听的录音，☆ 标记想保留的录音。
+      </p>
 
-    <p class="credits">
-      分离模型：<a href="https://github.com/facebookresearch/demucs" target="_blank">Demucs v4 (htdemucs_6s)</a>，MIT License；
-      推理：<a href="https://onnxruntime.ai/" target="_blank">ONNX Runtime Web</a>。
-      请只处理你有权使用的音频。
-    </p>
-  </section>
-</BaseLayout>
+      <details class="st-settings" id="settings">
+        <summary>录音设置</summary>
+        <div class="st-row">
+          <label>输入设备 <select id="device"><option value="">默认设备</option></select></label>
+          <label><input type="checkbox" id="monitor" /> 监听自己（有延迟，用声卡直接监听更好）</label>
+        </div>
+        <div class="st-row">
+          <label>延迟补偿 <input type="range" id="latency" min="0" max="300" step="1" value="0" /></label>
+          <span class="st-time" id="latency-value">0 ms</span>
+          <span class="st-hint" style="margin:0">新录音会按这个值往前对齐；已录好的可以拖动波形微调。</span>
+        </div>
+      </details>
 
-<style>
-  .stems-page .intro { margin-bottom: 1.2rem; }
-  .panel {
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 1rem 1.2rem;
-    margin-bottom: 1.2rem;
-    background: var(--bg);
-    box-shadow: var(--shadow);
-  }
-  .panel h3 { margin: 0 0 0.8rem; color: var(--primary); }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 0.5rem 0; }
-  button, .tracks :global(button) {
-    padding: 0.35rem 0.8rem;
-    border: 1px solid var(--accent);
-    border-radius: var(--radius);
-    background: var(--bg);
-    color: var(--accent);
-    cursor: pointer;
-    font: inherit;
-  }
-  button:hover:not(:disabled), .tracks :global(button:hover) { background: var(--accent); color: #fff; }
-  button:disabled { opacity: 0.5; cursor: default; }
-  button.rec { border-color: #c0392b; color: #c0392b; }
-  button.rec:hover:not(:disabled), button.rec.active { background: #c0392b; color: #fff; }
-  .presets span { color: var(--text-light); }
-  .presets button { padding: 0.2rem 0.6rem; font-size: 0.9em; }
-  .progress { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.6rem; }
-  .bar { flex: 1; height: 8px; background: var(--bg-alt); border-radius: 4px; overflow: hidden; }
-  .bar div { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
-  .status { color: var(--text-light); min-height: 1.2em; margin: 0.4rem 0; }
-  .hint, .credits { color: var(--text-light); font-size: 0.85em; }
-  .transport { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.6rem; }
-  .transport input[type='range'] { flex: 1; }
-  #time { font-variant-numeric: tabular-nums; min-width: 6.5em; text-align: right; }
-  .tracks { width: 100%; border-collapse: collapse; }
-  .tracks :global(td) { padding: 0.3rem 0.4rem; border-top: 1px solid var(--border); }
-  .tracks :global(td.name) { width: 8em; }
-  .tracks :global(td.vol input) { width: 100%; }
-  .tracks :global(td.actions) { white-space: nowrap; text-align: right; }
-  .tracks :global(td.actions button) { padding: 0.15rem 0.5rem; font-size: 0.85em; }
-  .tracks :global(tr.muted td.name) { color: var(--text-light); text-decoration: line-through; }
-  .level { display: inline-block; width: 140px; height: 8px; background: var(--bg-alt); border-radius: 4px; overflow: hidden; }
-  .level span { display: block; height: 100%; width: 0; background: #27ae60; }
-</style>
+      <div class="st-bottom">
+        <div>
+          <button class="st-btn" id="btn-back">← 修改伴奏</button>
+        </div>
+        <div>
+          <button class="st-btn" id="btn-prune" title="删除没有标 ☆ 的录音">只保留 ☆ 录音</button>
+          <button class="st-btn" id="btn-export-backing">导出伴奏</button>
+          <button class="st-btn primary" id="btn-export-mix">导出伴奏 + 试听中的录音</button>
+        </div>
+      </div>
+      <p class="st-status" id="rec-status"></p>
+    </section>
+
+    <p class="st-hint">请只处理你有权使用的音频。所有音频都只在你的浏览器里处理。</p>
+  </div>
+
+  <div slot="footer">
+    <h4>致谢</h4>
+    <a href="https://github.com/facebookresearch/demucs" target="_blank" rel="noopener">Demucs v4 (htdemucs_6s, MIT) ↗</a>
+    <a href="https://onnxruntime.ai/" target="_blank" rel="noopener">ONNX Runtime Web ↗</a>
+  </div>
+</AppLayout>
 
 <script>
-  const SR = 44100;
-  const LABELS = { drums: '鼓', bass: '贝斯', other: '其他', vocals: '人声', guitar: '吉他', piano: '钢琴' };
-  const STEM_ORDER = ['vocals', 'guitar', 'piano', 'bass', 'drums', 'other'];
-
-  const $ = (id) => document.getElementById(id);
-  const fileInput = $('file');
-  const separateBtn = $('separate');
-  const statusEl = $('status');
-  const progressWrap = $('progress-wrap');
-  const progressBar = $('progress-bar');
-  const progressText = $('progress-text');
-  const playBtn = $('play');
-  const seek = $('seek');
-  const timeEl = $('time');
-  const tracksEl = $('tracks');
-  const latencyInput = $('latency');
-  const recordBtn = $('record');
-
-  let ctx = null;
-  let master = null;
-  let songName = 'song';
-  let original = null; // AudioBuffer of the loaded song
-  let tracks = []; // { id, label, buffer, gain, muted, take?: { start } , gainNode }
-  let nextTakeId = 1;
-  let duration = 0;
-
-  // Transport state
-  let playing = false;
-  let startCtxTime = 0;
-  let startPos = 0;
-  let pausedPos = 0;
-  let sources = [];
-
-  // Recording state
-  let recording = null;
-  let latencyMs = 0;
-
-  function audioCtx() {
-    if (!ctx) {
-      ctx = new AudioContext({ sampleRate: SR, latencyHint: 'interactive' });
-      master = ctx.createGain();
-      master.connect(ctx.destination);
-    }
-    if (ctx.state === 'suspended') ctx.resume();
-    return ctx;
-  }
-
-  const fmt = (s) => {
-    s = Math.max(0, s);
-    return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-  };
-
-  function setProgress(value, text) {
-    progressWrap.hidden = value == null;
-    if (value != null) {
-      progressBar.style.width = `${Math.round(value * 100)}%`;
-      progressText.textContent = text ?? `${Math.round(value * 100)}%`;
-    }
-  }
-
-  // ---------- Loading ----------
-  fileInput.addEventListener('change', async () => {
-    const file = fileInput.files?.[0];
-    if (!file) return;
-    stop();
-    songName = file.name.replace(/\.[^.]+$/, '');
-    statusEl.textContent = '正在解码音频…';
-    try {
-      const data = await file.arrayBuffer();
-      const decoded = await audioCtx().decodeAudioData(data);
-      original = toStereo(decoded);
-      tracks = tracks.filter((t) => t.take);
-      tracks.unshift({ id: 'original', label: '原曲', buffer: original, gain: 1, muted: false });
-      updateDuration();
-      renderTracks();
-      $('mixer-panel').hidden = false;
-      $('record-panel').hidden = false;
-      $('presets').hidden = true;
-      separateBtn.disabled = false;
-      statusEl.textContent = `已载入：${file.name}（${fmt(original.duration)}）。可以直接把原曲当伴奏录音，或者先分离音轨。`;
-      initDevices();
-    } catch (e) {
-      statusEl.textContent = `无法解码这个文件：${e.message || e}`;
-    }
-  });
-
-  function toStereo(buf) {
-    if (buf.numberOfChannels === 2) return buf;
-    const out = ctx.createBuffer(2, buf.length, buf.sampleRate);
-    const l = buf.getChannelData(0);
-    const r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
-    out.copyToChannel(l, 0);
-    out.copyToChannel(r, 1);
-    return out;
-  }
-
-  // ---------- Separation ----------
-  let worker = null;
-  separateBtn.addEventListener('click', () => {
-    if (!original) return;
-    separateBtn.disabled = true;
-    fileInput.disabled = true;
-    worker ??= new Worker('/stems/separator.worker.js', { type: 'module' });
-    const left = original.getChannelData(0).slice();
-    const right = original.getChannelData(1).slice();
-    statusEl.textContent = '正在准备…';
-    setProgress(0);
-    worker.onmessage = ({ data }) => {
-      if (data.type === 'status') statusEl.textContent = data.text;
-      else if (data.type === 'progress') {
-        setProgress(data.value, `${data.phase === 'download' ? '下载模型' : '分离'} ${Math.round(data.value * 100)}%`);
-      } else if (data.type === 'done') {
-        setProgress(null);
-        onStems(data.stems);
-        statusEl.textContent = `分离完成，用时 ${data.seconds.toFixed(0)} 秒（${data.backend}）。默认已关闭人声。`;
-        fileInput.disabled = false;
-      } else if (data.type === 'error') {
-        setProgress(null);
-        statusEl.textContent = `分离失败：${data.text}`;
-        separateBtn.disabled = false;
-        fileInput.disabled = false;
-      }
-    };
-    worker.postMessage({ type: 'separate', left, right }, [left.buffer, right.buffer]);
-  });
-
-  function onStems(stems) {
-    stop();
-    const stemTracks = STEM_ORDER.map((name) => {
-      const [l, r] = stems[name];
-      const buffer = ctx.createBuffer(2, l.length, SR);
-      buffer.copyToChannel(l, 0);
-      buffer.copyToChannel(r, 1);
-      return { id: name, label: LABELS[name], buffer, gain: 1, muted: name === 'vocals' };
-    });
-    const orig = tracks.find((t) => t.id === 'original');
-    if (orig) orig.muted = true;
-    tracks = [...stemTracks, ...tracks.filter((t) => !STEM_ORDER.includes(t.id))];
-    $('presets').hidden = false;
-    renderTracks();
-  }
-
-  $('presets').addEventListener('click', (e) => {
-    const preset = e.target.dataset?.preset;
-    if (!preset) return;
-    const off = preset === 'all' ? [] : preset.split(',');
-    for (const t of tracks) {
-      if (STEM_ORDER.includes(t.id)) t.muted = off.includes(t.id);
-      else if (t.id === 'original') t.muted = true;
-    }
-    renderTracks();
-    applyGains();
-  });
-
-  // ---------- Mixer ----------
-  function renderTracks() {
-    tracksEl.innerHTML = '';
-    for (const t of tracks) {
-      const tr = document.createElement('tr');
-      tr.className = t.muted ? 'muted' : '';
-      tr.innerHTML = `
-        <td><input type="checkbox" ${t.muted ? '' : 'checked'} title="开/关" /></td>
-        <td class="name"></td>
-        <td class="vol"><input type="range" min="0" max="2" step="0.01" value="${t.gain}" title="音量" /></td>
-        <td class="actions">
-          <button data-act="solo">独奏</button>
-          <button data-act="download">下载</button>
-          ${t.take ? '<button data-act="delete">删除</button>' : ''}
-        </td>`;
-      tr.querySelector('.name').textContent = t.label;
-      const [check, vol] = tr.querySelectorAll('input');
-      check.addEventListener('change', () => {
-        t.muted = !check.checked;
-        tr.className = t.muted ? 'muted' : '';
-        applyGains();
-      });
-      vol.addEventListener('input', () => {
-        t.gain = Number(vol.value);
-        applyGains();
-      });
-      tr.querySelector('.actions').addEventListener('click', (e) => {
-        const act = e.target.dataset?.act;
-        if (act === 'solo') {
-          for (const o of tracks) o.muted = o !== t;
-          renderTracks();
-          applyGains();
-        } else if (act === 'download') {
-          downloadWav(trackChannels(t), `${songName}-${t.label}.wav`);
-        } else if (act === 'delete') {
-          tracks = tracks.filter((o) => o !== t);
-          updateDuration();
-          renderTracks();
-          if (playing) restart();
-        }
-      });
-      tracksEl.appendChild(tr);
-    }
-  }
-
-  function applyGains() {
-    for (const t of tracks) {
-      if (t.gainNode) t.gainNode.gain.setTargetAtTime(t.muted ? 0 : t.gain, ctx.currentTime, 0.01);
-    }
-  }
-
-  // Song position (seconds) where a track's buffer begins; takes are shifted by the latency compensation.
-  const trackStart = (t) => (t.take ? t.take.start - latencyMs / 1000 : 0);
-
-  function updateDuration() {
-    duration = Math.max(0, ...tracks.map((t) => trackStart(t) + t.buffer.duration));
-    updateTime();
-  }
-
-  // ---------- Transport ----------
-  const position = () => (playing ? startPos + (ctx.currentTime - startCtxTime) : pausedPos);
-
-  function startSources(pos, when) {
-    sources = [];
-    for (const t of tracks) {
-      const g = ctx.createGain();
-      g.gain.value = t.muted ? 0 : t.gain;
-      g.connect(master);
-      t.gainNode = g;
-      const src = ctx.createBufferSource();
-      src.buffer = t.buffer;
-      src.connect(g);
-      const offset = pos - trackStart(t);
-      if (offset >= t.buffer.duration) continue;
-      if (offset >= 0) src.start(when, offset);
-      else src.start(when - offset, 0);
-      sources.push(src);
-    }
-  }
-
-  function play(pos = pausedPos, when = audioCtx().currentTime + 0.05) {
-    if (playing) stopSources();
-    if (pos >= duration) pos = 0;
-    startSources(pos, when);
-    startPos = pos;
-    startCtxTime = when;
-    playing = true;
-    playBtn.textContent = '❚❚ 暂停';
-    requestAnimationFrame(tick);
-  }
-
-  function stopSources() {
-    for (const s of sources) {
-      try { s.stop(); } catch {}
-      s.disconnect();
-    }
-    sources = [];
-    for (const t of tracks) t.gainNode?.disconnect();
-  }
-
-  function pause() {
-    if (!playing) return;
-    pausedPos = position();
-    stopSources();
-    playing = false;
-    playBtn.textContent = '▶ 播放';
-  }
-
-  function stop() {
-    if (recording) stopRecording();
-    pause();
-    pausedPos = 0;
-    updateTime();
-  }
-
-  function restart() {
-    const pos = position();
-    pause();
-    play(pos);
-  }
-
-  function tick() {
-    if (!playing) return;
-    const pos = position();
-    if (pos >= duration && !recording) {
-      pause();
-      pausedPos = 0;
-    }
-    updateTime();
-    requestAnimationFrame(tick);
-  }
-
-  let seeking = false;
-  function updateTime() {
-    const pos = position();
-    timeEl.textContent = `${fmt(pos)} / ${fmt(duration)}`;
-    if (!seeking) seek.value = String(duration ? Math.round((pos / duration) * 1000) : 0);
-  }
-
-  playBtn.addEventListener('click', () => (playing ? pause() : play()));
-  $('stop').addEventListener('click', stop);
-  seek.addEventListener('input', () => {
-    seeking = true;
-    timeEl.textContent = `${fmt((seek.value / 1000) * duration)} / ${fmt(duration)}`;
-  });
-  seek.addEventListener('change', () => {
-    seeking = false;
-    const pos = (seek.value / 1000) * duration;
-    if (recording) return;
-    if (playing) play(pos);
-    else {
-      pausedPos = pos;
-      updateTime();
-    }
-  });
-
-  // ---------- Export ----------
-  function trackChannels(t) {
-    return [t.buffer.getChannelData(0), t.buffer.getChannelData(t.buffer.numberOfChannels > 1 ? 1 : 0)];
-  }
-
-  $('export-mix').addEventListener('click', () => {
-    const length = Math.ceil(duration * SR);
-    const out = [new Float32Array(length), new Float32Array(length)];
-    for (const t of tracks) {
-      if (t.muted || t.gain === 0) continue;
-      const [l, r] = trackChannels(t);
-      const start = Math.round(trackStart(t) * SR);
-      for (let i = Math.max(0, -start); i < l.length && start + i < length; i++) {
-        out[0][start + i] += l[i] * t.gain;
-        out[1][start + i] += r[i] * t.gain;
-      }
-    }
-    downloadWav(out, `${songName}-mix.wav`);
-  });
-
-  function downloadWav(channels, name) {
-    const n = channels[0].length;
-    const nch = channels.length;
-    const buf = new ArrayBuffer(44 + n * nch * 2);
-    const v = new DataView(buf);
-    const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-    str(0, 'RIFF'); v.setUint32(4, 36 + n * nch * 2, true); str(8, 'WAVE');
-    str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, nch, true);
-    v.setUint32(24, SR, true); v.setUint32(28, SR * nch * 2, true); v.setUint16(32, nch * 2, true); v.setUint16(34, 16, true);
-    str(36, 'data'); v.setUint32(40, n * nch * 2, true);
-    let o = 44;
-    for (let i = 0; i < n; i++) {
-      for (let c = 0; c < nch; c++) {
-        const s = Math.max(-1, Math.min(1, channels[c][i]));
-        v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-        o += 2;
-      }
-    }
-    const url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-  }
-
-  // ---------- Recording ----------
-  const RECORDER_WORKLET = `
-    class Recorder extends AudioWorkletProcessor {
-      process(inputs) {
-        const input = inputs[0];
-        if (input.length) {
-          const mono = new Float32Array(input[0].length);
-          for (const ch of input) for (let i = 0; i < mono.length; i++) mono[i] += ch[i] / input.length;
-          this.port.postMessage({ frame: currentFrame, data: mono }, [mono.buffer]);
-        }
-        return true;
-      }
-    }
-    registerProcessor('recorder', Recorder);`;
-  let workletReady = null;
-
-  async function initDevices() {
-    const select = $('device');
-    try {
-      const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
-      const current = select.value;
-      select.innerHTML = '';
-      devices.forEach((d, i) => {
-        const opt = document.createElement('option');
-        opt.value = d.deviceId;
-        opt.textContent = d.label || `输入设备 ${i + 1}`;
-        select.appendChild(opt);
-      });
-      if (current) select.value = current;
-    } catch {}
-    if (!latencyMs) {
-      const c = audioCtx();
-      setLatency(Math.round(((c.outputLatency || 0) + (c.baseLatency || 0)) * 1000) + 10);
-    }
-  }
-  navigator.mediaDevices?.addEventListener?.('devicechange', initDevices);
-
-  function setLatency(ms) {
-    latencyMs = ms;
-    latencyInput.value = String(ms);
-    $('latency-value').textContent = `${ms} ms`;
-    updateDuration();
-  }
-  latencyInput.addEventListener('input', () => {
-    setLatency(Number(latencyInput.value));
-    if (playing && !recording) restart();
-  });
-
-  recordBtn.addEventListener('click', () => (recording ? stopRecording() : startRecording()));
-
-  async function startRecording() {
-    const c = audioCtx();
-    let stream;
-    try {
-      const deviceId = $('device').value;
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          deviceId: deviceId ? { exact: deviceId } : undefined,
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-        },
-      });
-    } catch (e) {
-      statusEl.textContent = `无法打开麦克风 / 声卡输入：${e.message || e}`;
-      return;
-    }
-    initDevices(); // labels become available after permission is granted
-    workletReady ??= c.audioWorklet.addModule(
-      URL.createObjectURL(new Blob([RECORDER_WORKLET], { type: 'application/javascript' })),
-    );
-    await workletReady;
-
-    const input = c.createMediaStreamSource(stream);
-    const node = new AudioWorkletNode(c, 'recorder', { numberOfInputs: 1, numberOfOutputs: 1 });
-    const sink = c.createGain();
-    sink.gain.value = 0;
-    input.connect(node).connect(sink).connect(c.destination);
-    const monitor = c.createGain();
-    monitor.gain.value = $('monitor').checked ? 1 : 0;
-    input.connect(monitor).connect(c.destination);
-
-    const startPosition = playing ? position() : pausedPos;
-    const when = c.currentTime + 0.15;
-    const startFrame = Math.round(when * SR);
-    const chunks = [];
-    let level = 0;
-    node.port.onmessage = ({ data }) => {
-      const skip = startFrame - data.frame;
-      if (skip >= data.data.length) return;
-      const part = skip > 0 ? data.data.subarray(skip) : data.data;
-      chunks.push(part);
-      for (let i = 0; i < part.length; i++) level = Math.max(level * 0.9995, Math.abs(part[i]));
-      $('rec-level').firstElementChild.style.width = `${Math.min(100, level * 100)}%`;
-    };
-    recording = { stream, node, input, monitor, sink, chunks, startPosition };
-    play(startPosition, when);
-    recordBtn.textContent = '■ 停止录音';
-    recordBtn.classList.add('active');
-    statusEl.textContent = '录音中…';
-  }
-
-  function stopRecording() {
-    const r = recording;
-    if (!r) return;
-    recording = null;
-    pause();
-    r.input.disconnect();
-    r.node.disconnect();
-    r.monitor.disconnect();
-    r.sink.disconnect();
-    r.node.port.onmessage = null;
-    r.stream.getTracks().forEach((t) => t.stop());
-    recordBtn.textContent = '● 从当前位置开始录音';
-    recordBtn.classList.remove('active');
-    $('rec-level').firstElementChild.style.width = '0';
-
-    const length = r.chunks.reduce((n, c) => n + c.length, 0);
-    if (!length) {
-      statusEl.textContent = '没有录到声音。';
-      return;
-    }
-    const buffer = ctx.createBuffer(1, length, SR);
-    const data = buffer.getChannelData(0);
-    let o = 0;
-    for (const c of r.chunks) { data.set(c, o); o += c.length; }
-    const id = nextTakeId++;
-    tracks.push({ id: `take-${id}`, label: `录音 ${id}`, buffer, gain: 1, muted: false, take: { start: r.startPosition } });
-    updateDuration();
-    renderTracks();
-    pausedPos = r.startPosition;
-    updateTime();
-    statusEl.textContent = `录音 ${id} 已完成（${fmt(buffer.duration)}），点播放可以和伴奏一起回放。`;
-  }
-
-  $('monitor').addEventListener('change', () => {
-    if (recording) recording.monitor.gain.value = $('monitor').checked ? 1 : 0;
-  });
+  import '../scripts/stems-app.js';
 </script>
